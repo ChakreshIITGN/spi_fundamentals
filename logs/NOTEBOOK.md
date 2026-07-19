@@ -11,6 +11,35 @@ and the transferable lesson.
 
 ---
 
+## 2026-07-19 — Trace-analysis instrument (LEXICON_V1): what it can and cannot say
+
+**What was built.** scripts/trace_analysis.py — a fully deterministic
+(no-LLM) analysis of the reasoning traces, comparing the v1 and v2
+prompt arms. Three layers: (1) six approved category lexicons
+(claiming, fairness, conflict awareness, commitment, opponent
+modeling, hedging), each hit sorted into plain / negated (negator
+within 3 words before) / echo (term occurs in that arm's OWN system
+prompt); (2) data-driven distinguishing words via Dirichlet log-odds
+(Monroe et al. 2008) as a check on the categories; (3) structural
+metrics (length, numbers mentioned). Outputs: trace_scores.csv,
+trace_words.csv, a keyword-in-context audit file, and one plot.
+
+**Rules of use.**
+1. LEXICON_V1 is a frozen instrument like a prompt: any edit is
+   LEXICON_V2.
+2. The echo split exists because v1's prompt contains claiming
+   vocabulary ("maximize") — echo hits may be instruction parroting
+   and must never be cited as spontaneous stance.
+3. Word counts are surface language, not meaning; traces are the
+   provider's SUMMARIES, not verbatim CoT (both arms summarized
+   identically, so between-arm differences remain meaningful).
+4. Behavioural data (demands, conflict rate, lock timing) stays the
+   primary evidence; this is a complement. Six categories x arms =
+   multiple comparisons — reading significance is the experimenter's
+   job, aided by the KWIC audit file.
+
+---
+
 ## 2026-07-19 — Prompt V1 injected a strategic stance; V2 makes motivation an experimental factor
 
 **What happened.** The experimenter caught a fundamental treatment
