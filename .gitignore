@@ -216,3 +216,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Project-specific (spi_fundamentals) ---
+# Experiment outputs: logs can grow large, and results/plots are
+# reproducible from logs + code. To preserve a specific artifact in
+# history, force-add it deliberately (git add -f output/plots/foo.png).
+output/

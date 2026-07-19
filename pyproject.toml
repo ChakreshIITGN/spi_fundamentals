@@ -1,0 +1,16 @@
+[project]
+name = "spi-fundamentals"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
+
+# Tests live next to the code in scripts/ (kept flat and simple on purpose).
+# `uv run pytest` picks them up from the repo root with no extra arguments.
+[tool.pytest.ini_options]
+testpaths = ["scripts"]
+pythonpath = ["scripts"]
