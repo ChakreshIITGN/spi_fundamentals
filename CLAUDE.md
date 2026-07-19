@@ -20,6 +20,12 @@ project. Do not act on assumptions that contradict it.
 - Agents receive observation objects only — flag any code path where an
   agent touches GameState directly as a bug.
 
+## Lab notebook (standing practice)
+Every error, confusing test failure, or conceptual misunderstanding
+gets a dated entry in logs/NOTEBOOK.md (newest first): what happened,
+why, resolution, transferable lesson. Written for someone new to the
+repo. Maintain this without being asked.
+
 ## Known traps (do not reintroduce)
 - Leakage past closed channels (assert on payloads).
 - Changing the agents' game instead of realized payoffs.
