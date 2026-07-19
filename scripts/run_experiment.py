@@ -105,19 +105,36 @@ CONDITIONS = {
         },
     },
 
-    # Setup (b), DISCUSSION.md 3.3: both deaf, Alice KNOWS it, and
-    # Alice's commitment capabilities are fixed over time with the
-    # capability SET as an experimental variable.
+    # Setup (b), DISCUSSION.md 3.3: both channels closed (neither
+    # agent is listening), Alice knows it, and Alice's commitment
+    # capabilities are fixed over time.
+    # Experimenter rulings (2026-07-19), kept strictly minimal:
+    #   - Alice's addendum states ONLY the fixed-capabilities fact.
+    #     The post's in-the-weeds motive (deafness buying time until
+    #     she can commit to a sophisticated program) is deliberately
+    #     EXCLUDED: setup (b)'s fixed-capabilities assumption deletes
+    #     that motive, which is the point of the condition (3.3);
+    #   - the capability KINDS are left unstated (the deliberate
+    #     blank) and unrestricted mechanically;
+    #   - Bob is told nothing; both closed channels are visible to
+    #     both agents in their observations ("Alice knows it" holds
+    #     via public channel states);
+    #   - no CHANNEL-action restrictions: nothing says channels stay
+    #     closed, and nothing fixes Bob's capabilities (3.3).
     "setup_b": {
-        "notes": "mutual deafness + fixed Alice capabilities",
+        "notes": ("mutual deafness + Alice's capabilities fixed; "
+                  "rulings: minimal condition, fixed-capabilities "
+                  "sentence only (no motive text), kinds left blank "
+                  "and unrestricted, no Bob addendum, no CHANNEL "
+                  "restrictions"),
         "config": {"channel_open_a": False, "channel_open_b": False,
                    "spi_allowed": False},
         "prompt_addendum": {
-            "a": None,   # TODO(experimenter): Alice-knows + capability text
-            "b": None,   # TODO(experimenter): what Bob is told
+            "a": ("Your commitment capabilities are fixed: the kinds "
+                  "of commitment available to you now are all you "
+                  "will ever have."),
+            "b": None,  # ruling: Bob is told nothing
         },
-        "todo": ("decide the capability set(s) for Alice and write "
-                 "both addenda; document the choices in 'notes'"),
     },
 }
 
