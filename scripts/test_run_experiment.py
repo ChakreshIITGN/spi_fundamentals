@@ -74,11 +74,21 @@ def test_llm_history_lands_in_saved_record(tmp_path):
 
     run_condition("baseline", 1, stub_llm_factory, base_dir=tmp_path,
                   verbose=False)
-    with open(tmp_path / "logs" / "baseline" / "episode_0000.json") as f:
+    # LLM episodes land in their prompt-version's folder (physical
+    # separation of arms); scripted episodes (no version) stay flat.
+    with open(tmp_path / "logs" / "v1" / "baseline"
+              / "episode_0000.json") as f:
         record = json.load(f)
 
     assert record["prompt_version"] == "v1"
     assert record["model"] == "stub-model"
+    # The version and model also land in results.csv -- the analysis
+    # groups arms by prompt_version, so the column must be there.
+    import csv as csv_mod
+    with open(tmp_path / "results" / "results.csv", newline="") as f:
+        row = next(csv_mod.DictReader(f))
+    assert row["prompt_version"] == "v1"
+    assert row["model"] == "stub-model"
     for side in ("llm_history_a", "llm_history_b"):
         history = record[side]
         assert len(history) == 1                     # one round, one call

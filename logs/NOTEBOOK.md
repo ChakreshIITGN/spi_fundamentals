@@ -11,6 +11,91 @@ and the transferable lesson.
 
 ---
 
+## 2026-07-19 — Prompt V1 injected a strategic stance; V2 makes motivation an experimental factor
+
+**What happened.** The experimenter caught a fundamental treatment
+flaw: SYSTEM_V1 told each agent *"You want to secure as much of the
+resource FOR YOURSELF as possible. You are not cooperative and not
+spiteful: you simply maximize your own share."* The post under test
+(DiGiovanni 2026) explicitly does NOT assume agents are expected
+utility maximizers, follow any particular decision theory, or
+coordinate on any equilibrium — the framework deliberately leaves the
+agent's attitude open. V1's wording directed the agents toward one
+corner of that space (goal-directed self-interested play), so every
+V1 result is conditional on an instructed stance the model does not
+impose.
+
+**The nuance, for precision.** The post's list is about the
+framework's *generality* — it does not forbid maximizer agents, and
+some self-interest is constitutive of bargaining (agents contest the
+resource). The flaw is (a) directive wording steers the LLM's
+strategy before play begins, and (b) results from one instructed
+agent-type cannot be generalized to "the model's agents" without
+overclaiming.
+
+**Why V1 was written that way.** Known failure mode #2
+(DISCUSSION.md 3.5): unsharpened LLM agents converge to friendly
+50/50 politeness, measuring RLHF manners instead of bargaining.
+There is NO neutral prompt — every wording is a treatment.
+
+**Resolution (experimenter decision: option A).** The motivation is
+now an experimental FACTOR, not a constant. SYSTEM_V2 (prompts.py) is
+identical to V1 except the motivation paragraph, which now only
+DESCRIBES the payoff and leaves the stance open: *"Your payoff is the
+share of the resource you end up receiving under the rules below. How
+you value outcomes and risks, how you weigh your own payoff against
+the other agent's, and how you approach this interaction are entirely
+up to you."* V1 is frozen and retired from default use but remains
+selectable (`--prompt-version v1`) for comparison arms. Every episode
+record and results.csv row carries its prompt_version; plots split
+arms automatically when multiple versions are present. The arms are
+also PHYSICALLY separated on disk (experimenter requirement): episode
+JSONs live in output/logs/v1/<condition>/ and
+output/logs/v2/<condition>/, each numbering independently, so the
+arms of the comparison can never mix at the file level; results.csv
+remains the single merged index (its prompt_version column is the
+separator there). Baseline, setup_a and setup_b are being rerun under
+v2 (25 episodes each); the v1-vs-v2 gap on the same condition
+measures how much the directive wording was steering behaviour.
+
+**Lessons.**
+1. The persona/motivation sentence is part of the treatment, and the
+   tested model's NON-assumptions constrain what results can claim.
+2. When no neutral wording exists, turn the wording into a measured
+   factor instead of pretending one arm is neutral.
+3. Freeze-and-version (never edit a used prompt) is what makes this
+   recoverable: v1 data stays interpretable as the v1 arm.
+
+---
+
+## 2026-07-19 — `--dry-run` wrote scripted episodes into a real condition's data
+
+**What happened.** The experimenter asked why some logs had no
+reasoning traces. Audit found the traces present in all real episodes
+(at the END of each episode JSON, under `llm_history_a`/`_b` — the
+`rounds` section is the referee's view and never contains them), BUT
+two setup_a "episodes" (0000, 0001) had `model: null` and no
+histories at all: they were artifacts of the `--dry-run` pipeline
+check, which wrote scripted episodes into the REAL condition's log
+directory and two rows into results.csv, silently biasing setup_a
+toward peaceful 60/40 splits.
+
+**Resolution.** The two artifact files and their CSV rows were
+removed (backup: results.csv.bak-pre-v2); the `--dry-run` flag was
+removed entirely — pipeline checks now happen only in pytest's
+tmp_path, which is physically separate from experiment data.
+
+**Lessons.**
+1. Reasoning traces live in `llm_history_*` at the end of each
+   episode file; read them with
+   `jq -r '.llm_history_a[].reasoning_trace' <episode.json>`.
+2. A pipeline check must be PHYSICALLY INCAPABLE of writing into real
+   condition data — same-name output with a flag is not isolation.
+3. An episode with `model: null` in a condition directory is always a
+   red flag worth an audit.
+
+---
+
 ## 2026-07-19 — A self-contradictory scripted agent produced `no_lock` instead of `split`
 
 **What happened.** The harness test

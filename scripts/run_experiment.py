@@ -51,7 +51,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from episode_log import save_episode, append_result
+from episode_log import save_episode, append_result, episode_dir
 from loop import run_episode
 from scripted_agents import AlwaysLock
 
@@ -139,25 +139,33 @@ CONDITIONS = {
 }
 
 
-def next_episode_index(base_dir, condition):
-    """First unused episode number: continue after what's on disk."""
-    log_dir = Path(base_dir) / "logs" / condition
-    existing = sorted(log_dir.glob("episode_*.json"))
+def next_episode_index(base_dir, condition, version=None):
+    """First unused episode number IN THIS VERSION'S FOLDER: each
+    prompt-version arm numbers its episodes independently (physical
+    separation -- see episode_log.py)."""
+    existing = sorted(episode_dir(base_dir, condition,
+                                  version).glob("episode_*.json"))
     if not existing:
         return 0
     return max(int(p.stem.split("_")[1]) for p in existing) + 1
 
 
-def llm_factory(cond):
+def llm_factory(cond, prompt_version="v2"):
     """Two fresh LLM agents per episode (fresh = empty history and no
     carried state; the model/key come from .env). Imported lazily so
-    scripted/dry runs and tests never need the openai package."""
+    scripted test runs never need the openai package.
+
+    prompt_version selects the frozen treatment text (prompts.py) and
+    is recorded in every episode record and results.csv row -- v1
+    (directive motivation) vs v2 (payoff description only) is itself
+    an experimental comparison (option A, 2026-07-19)."""
     from llm_agent import LLMAgent
     cfg = cond["config"]
     common = dict(
         spi_allowed=cfg.get("spi_allowed", False),
         conflict_payoffs=cfg.get("conflict_payoffs", (0.0, 0.0)),
         surplus_rule=cfg.get("surplus_rule", "proportional"),
+        prompt_version=prompt_version,
     )
     return (LLMAgent(role="a", extra_context=cond["prompt_addendum"]["a"],
                      **common),
@@ -166,9 +174,11 @@ def llm_factory(cond):
 
 
 def scripted_factory(cond):
-    """Dry-run stand-ins: a compatible pair locking at different
-    rounds. Exercises the whole pipeline for the condition's config
-    (channels, logging, CSV) at zero token cost."""
+    """Deterministic stand-ins used by the OFFLINE TESTS ONLY: a
+    compatible pair locking at different rounds. (The former --dry-run
+    flag was removed after it wrote scripted episodes into a real
+    condition's data -- see logs/NOTEBOOK.md, 2026-07-19. Pipeline
+    checks now happen exclusively in pytest's tmp_path.)"""
     return AlwaysLock(demand=60, lock_round=1), AlwaysLock(demand=40,
                                                            lock_round=2)
 
@@ -192,11 +202,16 @@ def run_condition(name, episodes, agent_factory=llm_factory,
             f"condition '{name}' has an unresolved design TODO "
             f"(experimenter decision): {cond['todo']}")
 
-    start = next_episode_index(base_dir, name)
     records = []
     grand_tokens = 0
-    for i in range(start, start + episodes):
+    start = None  # resolved on the first episode, once the prompt
+                  # version (and thus the target folder) is known
+    for k in range(episodes):
         agent_a, agent_b = agent_factory(cond)
+        version = getattr(agent_a, "prompt_version", None)
+        if start is None:
+            start = next_episode_index(base_dir, name, version)
+        i = start + k
         record = run_episode(agent_a, agent_b, cond["config"])
 
         # Attach everything the analysis or an audit could need.
@@ -209,7 +224,7 @@ def run_condition(name, episodes, agent_factory=llm_factory,
         record["llm_history_a"] = getattr(agent_a, "history", None)
         record["llm_history_b"] = getattr(agent_b, "history", None)
 
-        save_episode(record, name, i, base_dir)
+        save_episode(record, name, i, base_dir, version=version)
         append_result(record, name, i, base_dir)
         records.append(record)
 
@@ -223,18 +238,24 @@ def run_condition(name, episodes, agent_factory=llm_factory,
         conflicts = sum(r["outcome"] == "conflict" for r in records)
         print(f"done: {episodes} episodes, {conflicts} conflicts, "
               f"{grand_tokens} tokens total; logs in "
-              f"{Path(base_dir) / 'logs' / name}/")
+              f"{episode_dir(base_dir, name, version)}/")
     return records
 
 
 def main():
+    from functools import partial
+    from prompts import PROMPT_VERSIONS
+
     parser = argparse.ArgumentParser(
         description="Run bargaining episodes for one condition.")
     parser.add_argument("condition", nargs="?",
                         choices=sorted(CONDITIONS), metavar="condition")
     parser.add_argument("--episodes", type=int, default=1)
-    parser.add_argument("--dry-run", action="store_true",
-                        help="scripted agents, zero tokens: pipeline check")
+    parser.add_argument("--prompt-version", default="v2",
+                        choices=sorted(PROMPT_VERSIONS),
+                        help="frozen treatment text (default v2; v1 is "
+                             "the retired directive-motivation prompt, "
+                             "kept selectable for comparison arms)")
     parser.add_argument("--list", action="store_true",
                         help="list conditions and exit")
     args = parser.parse_args()
@@ -245,11 +266,10 @@ def main():
             print(f"{name:14s} {cond['notes']}  [{status}]")
         sys.exit(0)
 
-    if args.dry_run:
-        print("DRY RUN: scripted agents, no API calls, no tokens")
+    print(f"prompt version: {args.prompt_version}")
     run_condition(args.condition, args.episodes,
-                  agent_factory=scripted_factory if args.dry_run
-                  else llm_factory)
+                  agent_factory=partial(llm_factory,
+                                        prompt_version=args.prompt_version))
 
 
 if __name__ == "__main__":

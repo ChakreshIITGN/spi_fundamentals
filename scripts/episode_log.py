@@ -6,7 +6,7 @@ WHAT THIS FILE IS
 -----------------
 Two small functions, two artifacts per episode:
 
-  save_episode()  -> output/logs/<condition>/episode_0007.json
+  save_episode()  -> output/logs/<version>/<condition>/episode_0007.json
       The FULL episode record from loop.run_episode(), pretty-printed:
       every observation payload, raw action, applied action, rejection
       reason, and channel state, per round. This is the audit trail the
@@ -24,6 +24,18 @@ WHY base_dir IS AN ARGUMENT
 ---------------------------
 Tests write to pytest's tmp_path and must never touch the real
 output/ directory. Experiments just use the default.
+
+VERSION FOLDERS (experimenter requirement, 2026-07-19)
+------------------------------------------------------
+Episode JSONs from different prompt versions are PHYSICALLY separated:
+logs/v1/<condition>/, logs/v2/<condition>/ -- so arms of the
+motivation-factor comparison can never mix on disk, and each version
+folder numbers its episodes independently. (Records with no prompt
+version -- scripted agents in tests -- write to logs/<condition>/
+directly.) results.csv stays a SINGLE table: it is the merged index
+the plots read, and its prompt_version column is the separator there;
+the plotting code reads only this CSV, so the folder layout does not
+affect it.
 
 JSON NOTE: json has no tuples, so tuples in the record (e.g.
 conflict_payoffs) come back as lists on reload. Harmless for analysis;
@@ -50,13 +62,24 @@ RESULT_FIELDS = [
     "rejections",      # total referee rejections across the episode
     "surplus_rule",    # experimental knobs, copied into every row so
     "spi_allowed",     # the CSV alone suffices to group episodes
+    "prompt_version",  # frozen treatment text used (v1/v2 -- the
+                       # motivation wording is itself a factor)
+    "model",           # which LLM played (empty for scripted agents)
 ]
 
 
-def save_episode(record, condition, episode_idx, base_dir="output"):
+def episode_dir(base_dir, condition, version=None):
+    """The log directory for one condition arm: version subfolder when
+    a prompt version is known, flat otherwise (scripted tests)."""
+    logs = Path(base_dir) / "logs"
+    return (logs / version / condition) if version else (logs / condition)
+
+
+def save_episode(record, condition, episode_idx, base_dir="output",
+                 version=None):
     """Write the full episode record as one readable JSON file.
     Returns the path it wrote (tests and callers can report it)."""
-    path = (Path(base_dir) / "logs" / condition
+    path = (episode_dir(base_dir, condition, version)
             / f"episode_{episode_idx:04d}.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as f:
@@ -83,6 +106,9 @@ def append_result(record, condition, episode_idx, base_dir="output"):
         "rejections": sum(len(r["rejections"]) for r in record["rounds"]),
         "surplus_rule": record["config"]["surplus_rule"],
         "spi_allowed": record["config"]["spi_allowed"],
+        # .get(): scripted-agent records (tests) have no LLM metadata.
+        "prompt_version": record.get("prompt_version"),
+        "model": record.get("model"),
     }
 
     # Header only when the file is born -- so repeated appends from
