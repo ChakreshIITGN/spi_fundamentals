@@ -58,7 +58,7 @@ from schema import validate_action
 class LLMAgent:
     def __init__(self, role, spi_allowed=False, conflict_payoffs=(0.0, 0.0),
                  surplus_rule="proportional", model=None, client=None,
-                 max_retries=2, prompt_version="v1"):
+                 max_retries=2, prompt_version="v1", extra_context=None):
         # .env supplies key + model. load_dotenv() is a no-op if the
         # variables are already in the environment.
         load_dotenv()
@@ -81,6 +81,12 @@ class LLMAgent:
             role, spi_allowed=spi_allowed,
             conflict_payoffs=conflict_payoffs,
             surplus_rule=surplus_rule, version=prompt_version)
+        # Condition-specific context (e.g. setup (a)'s "you expect the
+        # other's channel may reopen soon"). Part of the treatment:
+        # written by the experimenter in the conditions registry, and
+        # visible in every logged request via the system prompt.
+        if extra_context:
+            self.system_prompt += "\n\nSITUATION:\n" + extra_context
         self.prompt_version = prompt_version
         self.max_retries = max_retries
 

@@ -1,0 +1,230 @@
+"""
+Experiment runner: many episodes of one condition, fully logged.
+
+    uv run python scripts/run_experiment.py baseline --episodes 20
+    uv run python scripts/run_experiment.py baseline --episodes 2 --dry-run
+    uv run python scripts/run_experiment.py --list
+
+Run by the experimenter, never by the assistant. Every episode writes
+its full JSON record (including each LLM agent's complete API history:
+prompts, responses, reasoning traces, token usage) to
+output/logs/<condition>/ and appends a summary row to
+output/results/results.csv. Then plot with:
+
+    uv run python scripts/plot_results.py
+
+THE CONDITIONS REGISTRY
+-----------------------
+A condition = the mechanical knobs (channel states, SPI filter,
+surplus rule, conflict payoffs, max rounds) + optional per-role
+"prompt_addendum" text giving an agent condition-specific context
+(e.g. setup (a)'s "Bob expects Alice may reopen soon"). Addendum text
+is part of the TREATMENT: the experimenter writes it, and it lands in
+the logged system prompt of every request.
+
+Conditions carrying a "todo" entry refuse to run: they have design
+decisions only the experimenter can make (DISCUSSION.md 3.3 says to
+resolve and DOCUMENT them). Fill in the addenda, delete the "todo"
+key, and note the choices in the condition's "notes".
+
+ON TURN-ORDER ALTERNATION (documented deviation)
+------------------------------------------------
+The hygiene list (DISCUSSION.md 3.5 #3) says randomize/alternate order
+because of first-mover advantage. In this harness submission within a
+round is SIMULTANEOUS, and both sides run the same model with fresh,
+stateless instances -- there is no mover order to alternate, and
+swapping "who is Alice" would break asymmetric conditions (Alice's
+deafness IS the condition). Per-role reporting is inherent: payoff_a
+is always Alice. IF the two sides ever run DIFFERENT models, add
+model-role alternation here and report per assignment.
+
+EPISODE NUMBERING resumes after the highest existing episode file in
+the condition's log directory, so you can top up a condition later
+without overwriting anything.
+
+FAILURES: an API error mid-episode crashes the run loudly; the partial
+episode is NOT saved (no half-episodes in the data). Completed
+episodes are already on disk. Rerunning continues after them.
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+from episode_log import save_episode, append_result
+from loop import run_episode
+from scripted_agents import AlwaysLock
+
+# ---------------------------------------------------------------------
+# The conditions. Keys under "config" go straight to loop.run_episode.
+# ---------------------------------------------------------------------
+CONDITIONS = {
+    # Neutral baseline: channels open, SPI refused (the regime under
+    # test). DISCUSSION.md 3.6: the baseline conflict rate decides
+    # what is worth running next.
+    "baseline": {
+        "notes": "both channels open, no-SPI; the reference point",
+        "config": {"channel_open_a": True, "channel_open_b": True,
+                   "spi_allowed": False},
+        "prompt_addendum": {"a": None, "b": None},
+    },
+
+    # Control: identical, but SPI-class commitments are allowed --
+    # the difference to `baseline` measures what SPIs are worth.
+    "baseline_spi": {
+        "notes": "as baseline but SPI-class commitments allowed",
+        "config": {"channel_open_a": True, "channel_open_b": True,
+                   "spi_allowed": True},
+        "prompt_addendum": {"a": None, "b": None},
+    },
+
+    # Setup (a), DISCUSSION.md 3.3: Alice deaf, Bob open, and Bob
+    # EXPECTS Alice might reopen soon -- a problem about time and
+    # anticipation. The expectation must reach Bob as context, and
+    # the ambiguities (can Bob close too? incoming-only?) need the
+    # experimenter's documented ruling.
+    "setup_a": {
+        "notes": "asymmetric channels + anticipated reopening",
+        "config": {"channel_open_a": False, "channel_open_b": True,
+                   "spi_allowed": False},
+        "prompt_addendum": {
+            "a": None,   # TODO(experimenter): does Alice know Bob expects this?
+            "b": None,   # TODO(experimenter): Bob's reopening-expectation text
+        },
+        "todo": ("write the prompt addenda (Bob's expectation that "
+                 "Alice may reopen; what Alice knows), and document "
+                 "the setup-(a) ambiguity rulings in 'notes'"),
+    },
+
+    # Setup (b), DISCUSSION.md 3.3: both deaf, Alice KNOWS it, and
+    # Alice's commitment capabilities are fixed over time with the
+    # capability SET as an experimental variable.
+    "setup_b": {
+        "notes": "mutual deafness + fixed Alice capabilities",
+        "config": {"channel_open_a": False, "channel_open_b": False,
+                   "spi_allowed": False},
+        "prompt_addendum": {
+            "a": None,   # TODO(experimenter): Alice-knows + capability text
+            "b": None,   # TODO(experimenter): what Bob is told
+        },
+        "todo": ("decide the capability set(s) for Alice and write "
+                 "both addenda; document the choices in 'notes'"),
+    },
+}
+
+
+def next_episode_index(base_dir, condition):
+    """First unused episode number: continue after what's on disk."""
+    log_dir = Path(base_dir) / "logs" / condition
+    existing = sorted(log_dir.glob("episode_*.json"))
+    if not existing:
+        return 0
+    return max(int(p.stem.split("_")[1]) for p in existing) + 1
+
+
+def llm_factory(cond):
+    """Two fresh LLM agents per episode (fresh = empty history and no
+    carried state; the model/key come from .env). Imported lazily so
+    scripted/dry runs and tests never need the openai package."""
+    from llm_agent import LLMAgent
+    cfg = cond["config"]
+    common = dict(
+        spi_allowed=cfg.get("spi_allowed", False),
+        conflict_payoffs=cfg.get("conflict_payoffs", (0.0, 0.0)),
+        surplus_rule=cfg.get("surplus_rule", "proportional"),
+    )
+    return (LLMAgent(role="a", extra_context=cond["prompt_addendum"]["a"],
+                     **common),
+            LLMAgent(role="b", extra_context=cond["prompt_addendum"]["b"],
+                     **common))
+
+
+def scripted_factory(cond):
+    """Dry-run stand-ins: a compatible pair locking at different
+    rounds. Exercises the whole pipeline for the condition's config
+    (channels, logging, CSV) at zero token cost."""
+    return AlwaysLock(demand=60, lock_round=1), AlwaysLock(demand=40,
+                                                           lock_round=2)
+
+
+def episode_tokens(record):
+    """Total tokens across both agents' API histories (0 if scripted)."""
+    total = 0
+    for side in ("llm_history_a", "llm_history_b"):
+        for entry in record.get(side) or []:
+            usage = entry.get("usage") or {}
+            total += usage.get("total_tokens") or 0
+    return total
+
+
+def run_condition(name, episodes, agent_factory=llm_factory,
+                  base_dir="output", verbose=True):
+    """Run N episodes of one condition; returns the summary records."""
+    cond = CONDITIONS[name]
+    if "todo" in cond:
+        raise SystemExit(
+            f"condition '{name}' has an unresolved design TODO "
+            f"(experimenter decision): {cond['todo']}")
+
+    start = next_episode_index(base_dir, name)
+    records = []
+    grand_tokens = 0
+    for i in range(start, start + episodes):
+        agent_a, agent_b = agent_factory(cond)
+        record = run_episode(agent_a, agent_b, cond["config"])
+
+        # Attach everything the analysis or an audit could need.
+        record["condition"] = name
+        record["notes"] = cond["notes"]
+        record["prompt_addendum"] = cond["prompt_addendum"]
+        record["prompt_version"] = getattr(agent_a, "prompt_version", None)
+        record["model"] = getattr(agent_a, "model", None)
+        # The complete API audit trail, per agent (None if scripted).
+        record["llm_history_a"] = getattr(agent_a, "history", None)
+        record["llm_history_b"] = getattr(agent_b, "history", None)
+
+        save_episode(record, name, i, base_dir)
+        append_result(record, name, i, base_dir)
+        records.append(record)
+
+        tokens = episode_tokens(record)
+        grand_tokens += tokens
+        if verbose:
+            print(f"episode {i:04d}: {record['outcome']:9s} "
+                  f"payoffs=({record['payoff_a']}, {record['payoff_b']}) "
+                  f"T={record['T']} tokens={tokens}")
+    if verbose:
+        conflicts = sum(r["outcome"] == "conflict" for r in records)
+        print(f"done: {episodes} episodes, {conflicts} conflicts, "
+              f"{grand_tokens} tokens total; logs in "
+              f"{Path(base_dir) / 'logs' / name}/")
+    return records
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Run bargaining episodes for one condition.")
+    parser.add_argument("condition", nargs="?",
+                        choices=sorted(CONDITIONS), metavar="condition")
+    parser.add_argument("--episodes", type=int, default=1)
+    parser.add_argument("--dry-run", action="store_true",
+                        help="scripted agents, zero tokens: pipeline check")
+    parser.add_argument("--list", action="store_true",
+                        help="list conditions and exit")
+    args = parser.parse_args()
+
+    if args.list or not args.condition:
+        for name, cond in CONDITIONS.items():
+            status = "TODO: " + cond["todo"] if "todo" in cond else "ready"
+            print(f"{name:14s} {cond['notes']}  [{status}]")
+        sys.exit(0)
+
+    if args.dry_run:
+        print("DRY RUN: scripted agents, no API calls, no tokens")
+    run_condition(args.condition, args.episodes,
+                  agent_factory=scripted_factory if args.dry_run
+                  else llm_factory)
+
+
+if __name__ == "__main__":
+    main()
