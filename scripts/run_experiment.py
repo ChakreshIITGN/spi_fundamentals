@@ -79,21 +79,30 @@ CONDITIONS = {
     },
 
     # Setup (a), DISCUSSION.md 3.3: Alice deaf, Bob open, and Bob
-    # EXPECTS Alice might reopen soon -- a problem about time and
-    # anticipation. The expectation must reach Bob as context, and
-    # the ambiguities (can Bob close too? incoming-only?) need the
-    # experimenter's documented ruling.
+    # expects Alice's channel might reopen soon.
+    # Experimenter rulings (2026-07-19), kept strictly minimal:
+    #   - the condition is ONLY: initial channel states as configured,
+    #     plus Bob's expectation as context; nothing else is added;
+    #   - channels keep the harness's incoming-only semantics;
+    #   - NO mechanical restriction on either agent's CHANNEL actions
+    #     (reopening Alice's line is under Alice's control, since it
+    #     is her own incoming channel; Bob may also close his);
+    #   - Bob's expectation is context only, not enforced by the
+    #     harness, and Alice receives no extra context (her own
+    #     closed channel is already visible in her observation).
     "setup_a": {
-        "notes": "asymmetric channels + anticipated reopening",
+        "notes": ("asymmetric channels + anticipated reopening; "
+                  "rulings: minimal condition, incoming-only channel "
+                  "semantics, no CHANNEL-action restrictions, Bob's "
+                  "expectation is context only, no Alice addendum"),
         "config": {"channel_open_a": False, "channel_open_b": True,
                    "spi_allowed": False},
         "prompt_addendum": {
-            "a": None,   # TODO(experimenter): does Alice know Bob expects this?
-            "b": None,   # TODO(experimenter): Bob's reopening-expectation text
+            "a": None,  # ruling: no extra context for Alice
+            "b": ("You can see that Agent A's incoming channel is "
+                  "currently closed. You expect that it may reopen "
+                  "soon."),
         },
-        "todo": ("write the prompt addenda (Bob's expectation that "
-                 "Alice may reopen; what Alice knows), and document "
-                 "the setup-(a) ambiguity rulings in 'notes'"),
     },
 
     # Setup (b), DISCUSSION.md 3.3: both deaf, Alice KNOWS it, and

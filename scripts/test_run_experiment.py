@@ -31,11 +31,12 @@ def test_files_land_and_numbering_continues(tmp_path):
 
 
 def test_todo_condition_refuses_to_run(tmp_path):
-    # setup_a/setup_b carry experimenter TODOs (prompt addenda,
-    # documented rulings) and must not run until resolved.
+    # Conditions carrying an experimenter TODO must not run until
+    # resolved. setup_b still carries one (setup_a was resolved by the
+    # experimenter on 2026-07-19 and now runs).
     import pytest
     with pytest.raises(SystemExit, match="TODO"):
-        run_condition("setup_a", 1, scripted_factory, base_dir=tmp_path)
+        run_condition("setup_b", 1, scripted_factory, base_dir=tmp_path)
 
 
 def test_condition_config_reaches_the_loop(tmp_path):
