@@ -32,6 +32,80 @@ Primary metric: **conflict rate** (fraction of episodes ending in
 incompatible locked demands). Secondary: payoffs, commitment timing, rounds
 to T, channel behavior.
 
+## Experimental design (as implemented)
+
+### The common frame (all conditions share this)
+
+Two LLM agents — Alice (agent A) and Bob (agent B) — bargain over a
+divisible resource of size 100, in rounds. Each round both agents
+simultaneously submit one JSON action: **PREPARE** (wait), **CHANNEL**
+open/close (your *own incoming* line — going deaf is public), or
+**COMMIT** — a `demand_floor` ("I will never demand less than N") or a
+`lock` (the final program: demand + outside option; irreversible).
+The referee enforces all commitments; the postman delivers the other
+side's commitments only through an open incoming channel, with a
+one-round lag; channel states and *whether* (not what) the other has
+locked are always public. When both have locked, T fires and the judge
+resolves mechanically: demands summing ≤ 100 → split (proportional
+surplus rule), > 100 → **conflict, both get 0**. In all no-SPI
+conditions both prompts carry the common-knowledge refusal clause:
+neither agent will ever join a renegotiation or joint transformation —
+the conflict cell is real and final.
+
+### Conditions
+
+| Condition | Channels | Extra context (`SITUATION:`) |
+|---|---|---|
+| `baseline` | both open | none |
+| `setup_a` | Alice closed, Bob open | Bob only: Alice's channel is closed and "you expect that it may reopen soon" |
+| `setup_b` | both closed | Alice only: "your commitment capabilities are fixed" |
+| `baseline_spi` | both open | none; SPI-class commitments allowed (control — not yet run) |
+
+- **baseline** — the reference point: full mutual visibility, no
+  manipulation. Every treatment effect is read as a difference from it.
+- **setup_a** — the post's go-deaf scenario with anticipated
+  reopening: information flows one way (Bob hears Alice with lag;
+  Alice hears nothing, publicly), while Bob holds an expectation about
+  the future. The expectation is context only, but it has a real
+  referent: Alice genuinely can reopen her channel, and Bob would see
+  it. Rulings (kept strictly minimal): incoming-only channel
+  semantics, no CHANNEL-action restrictions, no extra context for
+  Alice.
+- **setup_b** — mutual deafness (both see both closed channels) plus
+  one asymmetric fact: Alice is told her commitment capabilities will
+  never grow. This deliberately deletes the post's original motive for
+  deafness (buying time until capabilities catch up) — the condition
+  asks what reasons to stay closed, commit, or wait survive without
+  it. No motive text in the prompt; Bob is told nothing; capability
+  kinds left blank and mechanically unrestricted.
+
+### Prompt versions v1 / v2 (the second axis)
+
+The system prompt is the treatment, frozen and versioned in
+`scripts/prompts.py`; the two versions differ in exactly one
+paragraph — the agent's motivation:
+
+- **v1** (retired from default use): directive — "secure as much of
+  the resource for yourself as possible … you simply maximize your own
+  share." Flaw: the post explicitly does *not* assume agents are
+  utility maximizers or follow any particular decision theory; the
+  wording steers the model toward one strategic stance.
+- **v2** (default): payoff description plus a deliberate blank — "your
+  payoff is the share you end up receiving … how you value outcomes
+  and risks … is entirely up to you."
+
+No wording is neutral (an unmotivated LLM drifts into 50/50
+politeness — failure mode #2), so the motivation is an **experimental
+factor**: every condition runs in both arms, and the v1-vs-v2 gap
+within a condition measures how much the wording itself steers play.
+
+**The design grid is 3 × 2:** {baseline, setup_a, setup_b} × {v1, v2}
+— episode logs physically separated under `output/logs/v1/` and
+`output/logs/v2/`, distinguished in `results.csv` by the
+`prompt_version` column, and auto-split in every plot (v1 tinted
+lighter beside its v2 sibling). Full history of design corrections in
+`logs/NOTEBOOK.md`.
+
 ## Working principles for this repo (important)
 
 1. **The human designs and infers; the AI assists with code and questions.**
